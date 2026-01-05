@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-func removeDuplicateLinesInLiteraturSection(text string) string {
+func RemoveDuplicateLinesInLiteraturSection(text string) string {
 	// Finde den "Literatur und Synonyme:" Abschnitt
 	literaturMarker := "**Literatur und Synonyme**"
 	literaturMarkerAlt := "**Literatur und Synonyme:**"
@@ -349,8 +349,15 @@ func formatStatusText(applePage *ApplePage) string {
 			titleWithDot := titleLower + "."
 			titleWithDotSpace := titleLower + ". "
 
-			// Entferne Titel-Varianten
-			if strings.HasPrefix(textLower, titleWithDotSpace) {
+			// Entferne Titel-Varianten (auch mit Markdown-Formatierung)
+			// Prüfe zuerst auf **Titel** oder **Titel**:
+			boldTitle := "**" + applePage.Title + "**"
+			boldTitleColon := "**" + applePage.Title + "**"
+			if strings.HasPrefix(text, boldTitleColon+":") {
+				text = strings.TrimSpace(text[len(boldTitleColon)+1:])
+			} else if strings.HasPrefix(text, boldTitle) {
+				text = strings.TrimSpace(text[len(boldTitle):])
+			} else if strings.HasPrefix(textLower, titleWithDotSpace) {
 				text = strings.TrimSpace(text[len(titleWithDotSpace):])
 			} else if strings.HasPrefix(textLower, titleWithDot) {
 				text = strings.TrimSpace(text[len(titleWithDot):])
@@ -367,7 +374,13 @@ func formatStatusText(applePage *ApplePage) string {
 			for _, line := range lines {
 				lineTrimmed := strings.TrimSpace(line)
 				if skipUntilContent {
-					if isHeaderReference(lineTrimmed) || lineTrimmed == "" {
+					// Prüfe auch auf **Titel** in der Zeile
+					lineLower := strings.ToLower(lineTrimmed)
+					// Prüfe, ob die Zeile nur der Titel ist (mit oder ohne Markdown)
+					lineTitleLower := strings.ToLower(strings.TrimSpace(strings.Trim(lineTrimmed, "*")))
+					if lineTrimmed == boldTitle || lineTrimmed == boldTitleColon ||
+						strings.HasPrefix(lineLower, strings.ToLower(boldTitle)) ||
+						lineTitleLower == titleLower || lineTrimmed == "" {
 						continue
 					}
 					skipUntilContent = false

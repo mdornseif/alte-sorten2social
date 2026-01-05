@@ -31,7 +31,7 @@ var indexURLs = []string{
 	"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf11.htm",
 }
 
-func extractAppleLinks(indexURL string) ([]string, error) {
+func ExtractAppleLinks(indexURL string) ([]string, error) {
 	resp, err := http.Get(indexURL)
 	if err != nil {
 		return nil, fmt.Errorf("HTTP-Request fehlgeschlagen: %w", err)
@@ -84,7 +84,7 @@ func resolveURL(base, relative string) string {
 	return baseURL + relative
 }
 
-func fetchApplePage(pageURL string) (*ApplePage, error) {
+func FetchApplePage(pageURL string) (*ApplePage, error) {
 	resp, err := http.Get(pageURL)
 	if err != nil {
 		return nil, fmt.Errorf("HTTP-Request fehlgeschlagen: %w", err)
@@ -643,7 +643,7 @@ func extractStructuredText(doc *html.Node) string {
 	text = strings.ReplaceAll(text, "\n\n\n", "\n\n")
 
 	// Entferne Duplikate im "Literatur und Synonyme:" Abschnitt
-	text = removeDuplicateLinesInLiteraturSection(text)
+	text = RemoveDuplicateLinesInLiteraturSection(text)
 
 	// Begrenze die Länge
 	if len(text) > 4000 {

@@ -27,6 +27,13 @@ var (
 	cacheFile = "apple_links_cache.json" // Wird in main() basierend auf Working Directory gesetzt
 )
 
+type Source string
+
+const (
+	SourceWURNL Source = "wurnl"
+	SourceLemgo Source = "lemgo"
+)
+
 type MastodonStatus struct {
 	Status      string   `json:"status"`
 	MediaIDs    []string `json:"media_ids,omitempty"`
@@ -85,6 +92,7 @@ func main() {
 	// Parse command line flags
 	configPath := flag.String("config", "config.json", "Pfad zur Konfigurationsdatei")
 	testMode := flag.Bool("test", false, "Test-Modus: Posting wird nur auf Konsole ausgegeben, nicht zu Mastodon gesendet")
+	sourceFlag := flag.String("source", "", "Quelle: 'wurnl' oder 'lemgo' (leer = zufällig)")
 	flag.Parse()
 	globalConfigPath = *configPath
 
@@ -96,16 +104,54 @@ func main() {
 
 	rand.Seed(time.Now().UnixNano())
 
-	// Versuche, Links aus dem Cache zu laden
-	links, err := loadLinksFromCache()
+	// Bestimme Quelle
+	var source Source
+	if *sourceFlag != "" {
+		source = Source(*sourceFlag)
+		if source != SourceWURNL && source != SourceLemgo {
+			fmt.Fprintf(os.Stderr, "Ungültige Quelle: %s. Verwende 'wurnl' oder 'lemgo'\n", *sourceFlag)
+			os.Exit(1)
+		}
+	} else {
+		// Zufällige Auswahl
+		if rand.Intn(2) == 0 {
+			source = SourceWURNL
+		} else {
+			source = SourceLemgo
+		}
+	}
+
+	fmt.Fprintf(os.Stderr, "Verwende Quelle: %s\n", source)
+
+	var applePage *ApplePage
+	var selectedLink string
+
+	if source == SourceWURNL {
+		// WURNL-Logik
+		cacheFile = filepath.Join(workDir, "apple_links_cache_wurnl.json")
+		var links []string
+		links, err = loadLinksFromCache()
 	if err != nil || len(links) == 0 {
 		fmt.Fprintf(os.Stderr, "Cache nicht gefunden oder abgelaufen, lade Links von den Index-Seiten...\n")
 
 		// Lade alle Index-Seiten und extrahiere alle Apfel-Seiten-Links
 		var allLinks []string
+			indexURLs := []string{
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf.htm",
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf2.htm",
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf3.htm",
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf4.htm",
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf5.htm",
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf6.htm",
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf7.htm",
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf8.htm",
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf9.htm",
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf10.htm",
+				"https://library.wur.nl/speccol/fruitvrij/aepfel/Strtbest/SortAlf11.htm",
+			}
 		for _, indexURL := range indexURLs {
 			fmt.Fprintf(os.Stderr, "Durchsuche %s...\n", indexURL)
-			pageLinks, err := extractAppleLinks(indexURL)
+				pageLinks, err := ExtractAppleLinks(indexURL)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Warnung: Fehler beim Laden von %s: %v\n", indexURL, err)
 				continue
@@ -142,14 +188,66 @@ func main() {
 	}
 
 	// Wähle einen zufälligen Link
-	selectedLink := links[rand.Intn(len(links))]
+		selectedLink = links[rand.Intn(len(links))]
 	fmt.Fprintf(os.Stderr, "Ausgewählte Seite: %s\n", selectedLink)
 
 	// Lade die ausgewählte Seite
-	applePage, err := fetchApplePage(selectedLink)
+		applePage, err = FetchApplePage(selectedLink)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Fehler beim Laden der Apfel-Seite: %v\n", err)
 		os.Exit(1)
+	}
+	} else {
+		// Lemgo-Logik
+		cacheFile = filepath.Join(workDir, "apple_links_cache_lemgo.json")
+		links, err := loadLinksFromCache()
+		if err != nil || len(links) == 0 {
+			fmt.Fprintf(os.Stderr, "Cache nicht gefunden oder abgelaufen, lade Links von der Index-Seite...\n")
+
+			links, err = ExtractFruitLinks()
+	if err != nil {
+				fmt.Fprintf(os.Stderr, "Fehler beim Laden der Links: %v\n", err)
+		os.Exit(1)
+	}
+
+			if len(links) == 0 {
+				fmt.Fprintf(os.Stderr, "Keine Sorten-Links gefunden\n")
+		os.Exit(1)
+	}
+
+			// Entferne Duplikate
+			uniqueLinks := make(map[string]bool)
+			uniqueLinksList := []string{}
+			for _, link := range links {
+				if !uniqueLinks[link] {
+					uniqueLinks[link] = true
+					uniqueLinksList = append(uniqueLinksList, link)
+				}
+			}
+			links = uniqueLinksList
+
+			fmt.Fprintf(os.Stderr, "Gesamt: %d eindeutige Sorten-Seiten gefunden\n", len(links))
+
+			// Speichere Links im Cache
+			if err := saveLinksToCache(links); err != nil {
+				fmt.Fprintf(os.Stderr, "Warnung: Fehler beim Speichern des Caches: %v\n", err)
+			} else {
+				fmt.Fprintf(os.Stderr, "Links im Cache gespeichert\n")
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "Links aus Cache geladen: %d eindeutige Sorten-Seiten\n", len(links))
+		}
+
+		// Wähle einen zufälligen Link
+		selectedLink = links[rand.Intn(len(links))]
+		fmt.Fprintf(os.Stderr, "Ausgewählte Seite: %s\n", selectedLink)
+
+		// Lade die ausgewählte Seite
+		applePage, err = FetchFruitPage(selectedLink)
+	if err != nil {
+			fmt.Fprintf(os.Stderr, "Fehler beim Laden der Sorten-Seite: %v\n", err)
+			os.Exit(1)
+		}
 	}
 
 	// Lade Config (nur wenn nicht im Test-Modus)
@@ -157,13 +255,13 @@ func main() {
 	if !*testMode {
 		var err error
 		config, err = loadConfig(*configPath)
-		if err != nil {
+	if err != nil {
 			fmt.Fprintf(os.Stderr, "Fehler beim Laden der Config: %v\n", err)
 			fmt.Fprintf(os.Stderr, "Bitte erstelle eine config.json-Datei basierend auf config.example.json\n")
 			fmt.Fprintf(os.Stderr, "Hinweis: Im Test-Modus wird keine Config benötigt\n")
 			os.Exit(1)
 		}
-	} else {
+					} else {
 		// Erstelle eine leere Config für Test-Modus
 		config = &Config{}
 	}
@@ -176,7 +274,7 @@ func main() {
 
 	if *testMode {
 		fmt.Fprintf(os.Stderr, "Test-Modus: Posting wurde auf Konsole ausgegeben (nicht gesendet)\n")
-	} else {
+			} else {
 		fmt.Fprintf(os.Stderr, "Erfolgreich gepostet!\n")
 	}
 }
