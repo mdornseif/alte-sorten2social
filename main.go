@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -21,9 +22,11 @@ import (
 
 const (
 	baseURL     = "https://library.wur.nl/speccol/fruitvrij/aepfel/"
-	cacheFile   = "apple_links_cache.json"
 	cacheMaxAge = 24 * time.Hour // Cache ist 24 Stunden gültig
-	configFile  = "config.json"
+)
+
+var (
+	cacheFile = "apple_links_cache.json" // Wird in main() basierend auf Working Directory gesetzt
 )
 
 var indexURLs = []string{
@@ -92,7 +95,20 @@ type MediaAttachment struct {
 	Description string `json:"description"`
 }
 
+var globalConfigPath string
+
 func main() {
+	// Parse command line flags
+	configPath := flag.String("config", "config.json", "Pfad zur Konfigurationsdatei")
+	flag.Parse()
+	globalConfigPath = *configPath
+
+	// Setze Cache-Datei basierend auf Working Directory
+	workDir, err := os.Getwd()
+	if err == nil {
+		cacheFile = filepath.Join(workDir, "apple_links_cache.json")
+	}
+
 	rand.Seed(time.Now().UnixNano())
 
 	// Versuche, Links aus dem Cache zu laden
@@ -152,7 +168,7 @@ func main() {
 	}
 
 	// Lade Config
-	config, err := loadConfig()
+	config, err := loadConfig(*configPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Fehler beim Laden der Config: %v\n", err)
 		fmt.Fprintf(os.Stderr, "Bitte erstelle eine config.json-Datei basierend auf config.example.json\n")
@@ -758,7 +774,6 @@ func extractStructuredText(doc *html.Node) string {
 							result.WriteString("\n\n")
 						}
 					} else {
-						text = strings.TrimSpace(text)
 						if text != "" && !isHeaderReference(text) {
 							result.WriteString(text)
 							result.WriteString("\n\n")
@@ -811,7 +826,14 @@ func extractListItemText(liNode *html.Node) string {
 
 	traverse(liNode)
 
-	text := strings.TrimSpace(textBuilder.String())
+	text := textBuilder.String()
+	// Normalisiere Zeilenumbrüche zu Leerzeichen
+	text = strings.ReplaceAll(text, "\n", " ")
+	text = strings.ReplaceAll(text, "\r", " ")
+	// Normalisiere mehrfache Leerzeichen
+	text = strings.Join(strings.Fields(text), " ")
+	text = strings.TrimSpace(text)
+
 	// Entferne Literaturverweise in Klammern am Ende
 	// Suche nach dem letzten Vorkommen von "(" und entferne alles danach bis zum schließenden ")"
 	lastOpen := strings.LastIndex(text, "(")
@@ -924,11 +946,23 @@ func extractParagraphContent(pNode *html.Node) string {
 	}
 
 	traverse(pNode)
-	return strings.TrimSpace(content.String())
+	text := content.String()
+	// Normalisiere Zeilenumbrüche zu Leerzeichen
+	text = strings.ReplaceAll(text, "\n", " ")
+	text = strings.ReplaceAll(text, "\r", " ")
+	// Normalisiere mehrfache Leerzeichen
+	text = strings.Join(strings.Fields(text), " ")
+	return strings.TrimSpace(text)
 }
 
 func extractParagraphText(pNode *html.Node) string {
-	return extractTextFromNode(pNode)
+	text := extractTextFromNode(pNode)
+	// Normalisiere Zeilenumbrüche zu Leerzeichen
+	text = strings.ReplaceAll(text, "\n", " ")
+	text = strings.ReplaceAll(text, "\r", " ")
+	// Normalisiere mehrfache Leerzeichen
+	text = strings.Join(strings.Fields(text), " ")
+	return strings.TrimSpace(text)
 }
 
 func isHeaderReference(text string) bool {
@@ -1039,8 +1073,8 @@ func saveLinksToCache(links []string) error {
 	return nil
 }
 
-func loadConfig() (*Config, error) {
-	data, err := os.ReadFile(configFile)
+func loadConfig(configPath string) (*Config, error) {
+	data, err := os.ReadFile(configPath)
 	if err != nil {
 		return nil, fmt.Errorf("Fehler beim Lesen der Config-Datei: %w", err)
 	}
@@ -1070,7 +1104,7 @@ func ensureAccessToken(config *Config) error {
 		}
 		config.ClientID = app.ID
 		config.ClientSecret = app.Secret
-		if err := saveConfig(config); err != nil {
+		if err := saveConfig(config, globalConfigPath); err != nil {
 			fmt.Fprintf(os.Stderr, "Warnung: Fehler beim Speichern der Config: %v\n", err)
 		}
 	}
@@ -1105,7 +1139,7 @@ func ensureAccessToken(config *Config) error {
 	config.AccessToken = token.AccessToken
 
 	// Speichere Config mit Token
-	if err := saveConfig(config); err != nil {
+	if err := saveConfig(config, globalConfigPath); err != nil {
 		fmt.Fprintf(os.Stderr, "Warnung: Fehler beim Speichern der Config: %v\n", err)
 	}
 
@@ -1181,13 +1215,13 @@ func getAccessToken(config *Config, authCode string) (*OAuthToken, error) {
 	return &token, nil
 }
 
-func saveConfig(config *Config) error {
+func saveConfig(config *Config, configPath string) error {
 	data, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return err
 	}
 
-	return os.WriteFile(configFile, data, 0600)
+	return os.WriteFile(configPath, data, 0600)
 }
 
 func uploadMedia(config *Config, imageURL string) (string, error) {

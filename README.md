@@ -1,6 +1,6 @@
 # alte-sorten2social
 
-Ein Go-Programm, das zufällig Apfelsorten aus dem historischen Sortenverzeichnis der WUR-Bibliothek auswählt und automatisch auf einer GoToSocial/Mastodon-Instanz postet.
+Ein Go-Programm, das zufällig Apfelsorten aus dem historischen Sortenverzeichnis der WUR-Bibliothek auswählt und automatisch auf einer GoToSocial/Mastodon-Instanz postet. Code aus AI gebastelt.
 
 ## Funktionen
 
