@@ -795,12 +795,124 @@ func extractStructuredText(doc *html.Node) string {
 	// Normalisiere mehrfache Leerzeilen
 	text = strings.ReplaceAll(text, "\n\n\n", "\n\n")
 
+	// Entferne Duplikate im "Literatur und Synonyme:" Abschnitt
+	text = removeDuplicateLinesInLiteraturSection(text)
+
 	// Begrenze die Länge
 	if len(text) > 4000 {
 		text = text[:4000] + "..."
 	}
 
 	return text
+}
+
+func removeDuplicateLinesInLiteraturSection(text string) string {
+	// Finde den "Literatur und Synonyme:" Abschnitt
+	literaturMarker := "**Literatur und Synonyme**"
+	literaturMarkerAlt := "**Literatur und Synonyme:**"
+	
+	var markerIdx int = -1
+	var markerLen int
+	
+	// Suche nach dem Marker
+	if idx := strings.Index(text, literaturMarker); idx != -1 {
+		markerIdx = idx
+		markerLen = len(literaturMarker)
+	} else if idx := strings.Index(text, literaturMarkerAlt); idx != -1 {
+		markerIdx = idx
+		markerLen = len(literaturMarkerAlt)
+	}
+	
+	if markerIdx == -1 {
+		return text
+	}
+	
+	// Teile den Text in Teile vor und nach dem Marker
+	beforeLiteratur := text[:markerIdx+markerLen]
+	afterMarker := text[markerIdx+markerLen:]
+	
+	// Finde das Ende des Abschnitts (nächste Überschrift)
+	lines := strings.Split(afterMarker, "\n")
+	var literaturLines []string
+	var afterLiteratur []string
+	inLiteratur := true
+	
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		
+		// Prüfe, ob dies eine neue Überschrift ist (beginnt mit "**" und ist nicht "Literatur")
+		if inLiteratur && trimmed != "" && strings.HasPrefix(trimmed, "**") && !strings.Contains(trimmed, "Literatur") {
+			// Neue Überschrift gefunden, Abschnitt endet hier
+			inLiteratur = false
+		}
+		
+		if inLiteratur {
+			literaturLines = append(literaturLines, line)
+		} else {
+			afterLiteratur = append(afterLiteratur, line)
+		}
+	}
+	
+	if len(literaturLines) == 0 {
+		return text
+	}
+	
+	// Entferne Duplikate aus literaturLines (behalte Reihenfolge)
+	var deduplicatedLines []string
+	seen := make(map[string]bool)
+	
+	// Hilfsfunktion zum Normalisieren einer Zeile (entfernt führende Nummern)
+	normalizeLine := func(line string) string {
+		trimmed := strings.TrimSpace(line)
+		// Entferne führende Nummerierung (z.B. "1. ", "2. ", etc.)
+		if len(trimmed) > 0 {
+			// Prüfe auf Muster wie "1. ", "2. ", "10. " etc.
+			parts := strings.SplitN(trimmed, ". ", 2)
+			if len(parts) == 2 {
+				// Prüfe, ob der erste Teil nur Ziffern enthält
+				if len(parts[0]) > 0 && len(parts[0]) <= 3 {
+					allDigits := true
+					for _, r := range parts[0] {
+						if r < '0' || r > '9' {
+							allDigits = false
+							break
+						}
+					}
+					if allDigits {
+						return strings.TrimSpace(parts[1])
+					}
+				}
+			}
+		}
+		return trimmed
+	}
+	
+	for _, line := range literaturLines {
+		trimmed := strings.TrimSpace(line)
+		// Leere Zeilen immer behalten
+		if trimmed == "" {
+			deduplicatedLines = append(deduplicatedLines, line)
+			continue
+		}
+		// Normalisiere die Zeile für den Vergleich
+		normalized := normalizeLine(trimmed)
+		// Für nicht-leere Zeilen: nur hinzufügen, wenn noch nicht gesehen
+		if !seen[normalized] {
+			seen[normalized] = true
+			deduplicatedLines = append(deduplicatedLines, line)
+		}
+	}
+	
+	// Rekonstruiere den Text
+	literaturSection := strings.Join(deduplicatedLines, "\n")
+	afterSection := strings.Join(afterLiteratur, "\n")
+	
+	result := beforeLiteratur + literaturSection
+	if afterSection != "" {
+		result += "\n" + afterSection
+	}
+	
+	return result
 }
 
 func extractListItemText(liNode *html.Node) string {

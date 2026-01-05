@@ -1,6 +1,6 @@
 module sorten-poster
 
-go 1.24.2
+go 1.23
 
 require golang.org/x/net v0.48.0
 
