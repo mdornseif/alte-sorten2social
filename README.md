@@ -44,6 +44,8 @@ cp config.example.json config.json
 
 Die Felder `client_id`, `client_secret` und `access_token` werden automatisch beim ersten Lauf befüllt.
 
+**Hinweis zur Authentifizierung**: Beim ersten Lauf wird eine OAuth-Authentifizierung durchgeführt. Das Programm zeigt eine URL an, die du im Browser öffnen musst, um die Anwendung zu autorisieren. Nach der Autorisierung erhältst du einen Authorization Code, den du in das Programm eingibst. Das Access Token wird dann in der Config-Datei gespeichert und für zukünftige Läufe verwendet.
+
 ## Verwendung
 
 ```bash
@@ -54,7 +56,10 @@ Das Programm:
 1. Lädt die Apfel-Links aus dem Cache (falls vorhanden) oder von den Index-Seiten
 2. Wählt zufällig eine Apfelsorte aus
 3. Extrahiert Titel, Beschreibung und Bild
-4. Authentifiziert sich bei der GoToSocial-Instanz (erstellt automatisch OAuth-App falls nötig)
+4. Authentifiziert sich bei der GoToSocial-Instanz:
+   - Erstellt automatisch OAuth-App falls nötig
+   - Beim ersten Lauf: Führt OAuth-Authorization durch (einmalig, interaktiv)
+   - Speichert Access Token für zukünftige Läufe
 5. Lädt das Bild hoch
 6. Postet den Status mit Titel, Beschreibung, Link und Bild
 
@@ -78,7 +83,5 @@ Die extrahierten Links werden in `apple_links_cache.json` gespeichert und sind 2
 - HTML-Parsing zur Extraktion von Titel, Text und Bildern
 - Automatische Filterung von Navigations-Elementen
 
-## Lizenz
 
-Siehe LICENSE-Datei (falls vorhanden).
 
