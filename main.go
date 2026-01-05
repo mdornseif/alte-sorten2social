@@ -43,10 +43,11 @@ type MastodonStatus struct {
 }
 
 type ApplePage struct {
-	URL      string
-	ImageURL string
-	Title    string
-	Text     string
+	URL       string
+	ImageURL  string   // Einzelnes Bild (für WURNL)
+	ImageURLs []string // Mehrere Bilder (für Lemgo)
+	Title     string
+	Text      string
 }
 
 type LinkCache struct {
@@ -187,16 +188,33 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Links aus Cache geladen: %d eindeutige Apfel-Seiten\n", len(links))
 	}
 
-	// Wähle einen zufälligen Link
-		selectedLink = links[rand.Intn(len(links))]
-	fmt.Fprintf(os.Stderr, "Ausgewählte Seite: %s\n", selectedLink)
+		// Wiederhole, bis eine Seite mit Bild gefunden wird
+		maxAttempts := 10
+		for attempt := 0; attempt < maxAttempts; attempt++ {
+			// Wähle einen zufälligen Link
+			selectedLink = links[rand.Intn(len(links))]
+			fmt.Fprintf(os.Stderr, "Ausgewählte Seite: %s\n", selectedLink)
 
-	// Lade die ausgewählte Seite
-		applePage, err = FetchApplePage(selectedLink)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Fehler beim Laden der Apfel-Seite: %v\n", err)
-		os.Exit(1)
-	}
+			// Lade die ausgewählte Seite
+			applePage, err = FetchApplePage(selectedLink)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Fehler beim Laden der Apfel-Seite: %v\n", err)
+				continue
+			}
+
+			// Prüfe, ob ein Bild vorhanden ist
+			if applePage.ImageURL != "" {
+				break // Bild gefunden, beende Schleife
+			}
+
+			fmt.Fprintf(os.Stderr, "Kein Bild gefunden, versuche erneut...\n")
+			applePage = nil
+		}
+
+		if applePage == nil || applePage.ImageURL == "" {
+			fmt.Fprintf(os.Stderr, "Fehler: Nach %d Versuchen keine Seite mit Bild gefunden\n", maxAttempts)
+			os.Exit(1)
+		}
 	} else {
 		// Lemgo-Logik
 		cacheFile = filepath.Join(workDir, "apple_links_cache_lemgo.json")
@@ -238,14 +256,44 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Links aus Cache geladen: %d eindeutige Sorten-Seiten\n", len(links))
 		}
 
-		// Wähle einen zufälligen Link
-		selectedLink = links[rand.Intn(len(links))]
-		fmt.Fprintf(os.Stderr, "Ausgewählte Seite: %s\n", selectedLink)
+		// Wiederhole, bis eine Seite mit Bild gefunden wird
+		maxAttempts := 10
+		for attempt := 0; attempt < maxAttempts; attempt++ {
+			// Wähle einen zufälligen Link
+			selectedLink = links[rand.Intn(len(links))]
+			fmt.Fprintf(os.Stderr, "Ausgewählte Seite: %s\n", selectedLink)
 
-		// Lade die ausgewählte Seite
-		applePage, err = FetchFruitPage(selectedLink)
-	if err != nil {
-			fmt.Fprintf(os.Stderr, "Fehler beim Laden der Sorten-Seite: %v\n", err)
+			// Lade die ausgewählte Seite
+			applePage, err = FetchFruitPage(selectedLink)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Fehler beim Laden der Sorten-Seite: %v\n", err)
+				continue
+			}
+
+			// Prüfe, ob ein Bild vorhanden ist (kein PDF)
+			hasValidImage := false
+			if len(applePage.ImageURLs) > 0 {
+				// Prüfe, ob mindestens ein Bild kein PDF ist
+				for _, imgURL := range applePage.ImageURLs {
+					if !strings.HasSuffix(strings.ToLower(imgURL), ".pdf") {
+						hasValidImage = true
+						break
+					}
+				}
+			} else if applePage.ImageURL != "" && !strings.HasSuffix(strings.ToLower(applePage.ImageURL), ".pdf") {
+				hasValidImage = true
+			}
+			
+			if hasValidImage {
+				break // Bild gefunden, beende Schleife
+			}
+
+			fmt.Fprintf(os.Stderr, "Kein Bild gefunden, versuche erneut...\n")
+			applePage = nil
+		}
+
+		if applePage == nil || applePage.ImageURL == "" {
+			fmt.Fprintf(os.Stderr, "Fehler: Nach %d Versuchen keine Seite mit Bild gefunden\n", maxAttempts)
 			os.Exit(1)
 		}
 	}

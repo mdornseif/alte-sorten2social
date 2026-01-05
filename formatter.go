@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"math/rand"
 )
 
 func RemoveDuplicateLinesInLiteraturSection(text string) string {
@@ -491,18 +493,57 @@ func postToMastodon(config *Config, applePage *ApplePage, testMode bool) error {
 		Sensitive:  false,    // Keine Content-Warnung
 	}
 
-	// Lade und upload Bild, falls vorhanden
-	if applePage.ImageURL != "" {
-		if testMode {
-			fmt.Fprintf(os.Stderr, "[TEST-MODUS] Bild würde geladen werden von: %s\n", applePage.ImageURL)
+	// Lade und upload Bild(er), falls vorhanden
+	var imageURLsToUpload []string
+	if len(applePage.ImageURLs) > 0 {
+		// Verwende alle Bilder von Lemgo, aber maximal 6 (zufällige Auswahl)
+		maxImages := 6
+		if len(applePage.ImageURLs) > maxImages {
+			// Erstelle eine Kopie der Liste für zufällige Auswahl
+			allImages := make([]string, len(applePage.ImageURLs))
+			copy(allImages, applePage.ImageURLs)
+			
+			// Mische die Liste zufällig
+			rand.Shuffle(len(allImages), func(i, j int) {
+				allImages[i], allImages[j] = allImages[j], allImages[i]
+			})
+			
+			// Nimm die ersten 6 (nach dem Mischen)
+			imageURLsToUpload = allImages[:maxImages]
+			fmt.Fprintf(os.Stderr, "Hinweis: %d Bilder gefunden, verwende zufällige Auswahl von %d\n", len(applePage.ImageURLs), maxImages)
 		} else {
-			fmt.Fprintf(os.Stderr, "Lade Bild von %s...\n", applePage.ImageURL)
-			mediaID, err := uploadMedia(config, applePage.ImageURL)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Warnung: Fehler beim Upload des Bildes: %v\n", err)
+			imageURLsToUpload = applePage.ImageURLs
+		}
+	} else if applePage.ImageURL != "" {
+		// Verwende einzelnes Bild von WURNL
+		imageURLsToUpload = []string{applePage.ImageURL}
+	}
+
+	if len(imageURLsToUpload) > 0 {
+		if testMode {
+			totalImages := len(imageURLsToUpload)
+			if len(applePage.ImageURLs) > 6 {
+				fmt.Fprintf(os.Stderr, "[TEST-MODUS] %d Bilder gefunden, %d würden geladen werden (zufällige Auswahl, max. 6):\n", len(applePage.ImageURLs), totalImages)
 			} else {
-				status.MediaIDs = []string{mediaID}
-				fmt.Fprintf(os.Stderr, "Bild erfolgreich hochgeladen (ID: %s)\n", mediaID)
+				fmt.Fprintf(os.Stderr, "[TEST-MODUS] %d Bild(er) würden geladen werden:\n", totalImages)
+			}
+			for i, imgURL := range imageURLsToUpload {
+				fmt.Fprintf(os.Stderr, "  [%d] %s\n", i+1, imgURL)
+			}
+		} else {
+			var mediaIDs []string
+			for i, imgURL := range imageURLsToUpload {
+				fmt.Fprintf(os.Stderr, "Lade Bild %d/%d von %s...\n", i+1, len(imageURLsToUpload), imgURL)
+				mediaID, err := uploadMedia(config, imgURL)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "Warnung: Fehler beim Upload des Bildes %d: %v\n", i+1, err)
+				} else {
+					mediaIDs = append(mediaIDs, mediaID)
+					fmt.Fprintf(os.Stderr, "Bild %d erfolgreich hochgeladen (ID: %s)\n", i+1, mediaID)
+				}
+			}
+			if len(mediaIDs) > 0 {
+				status.MediaIDs = mediaIDs
 			}
 		}
 	}
@@ -513,7 +554,16 @@ func postToMastodon(config *Config, applePage *ApplePage, testMode bool) error {
 		fmt.Println()
 		fmt.Println(statusText)
 		fmt.Println()
-		if applePage.ImageURL != "" {
+		if len(imageURLsToUpload) > 0 {
+			if len(applePage.ImageURLs) > 6 {
+				fmt.Printf("Bild-URLs (%d gefunden, %d werden verwendet, zufällige Auswahl, max. 6):\n", len(applePage.ImageURLs), len(imageURLsToUpload))
+			} else {
+				fmt.Printf("Bild-URLs (%d):\n", len(imageURLsToUpload))
+			}
+			for i, imgURL := range imageURLsToUpload {
+				fmt.Printf("  [%d] %s\n", i+1, imgURL)
+			}
+		} else if applePage.ImageURL != "" {
 			fmt.Printf("Bild-URL: %s\n", applePage.ImageURL)
 		}
 		fmt.Println("=== ENDE TEST-MODUS ===")

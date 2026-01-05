@@ -13,7 +13,6 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/text/encoding/charmap"
-	"math/rand"
 )
 
 const lemgoBaseURL = "http://www.obstsortendatenbank.de/"
@@ -150,8 +149,13 @@ func FetchFruitPage(pageURL string) (*ApplePage, error) {
 	// Extrahiere Titel
 	applePage.Title = ExtractLemgoTitle(doc)
 
-	// Extrahiere zufällige Bild-URL
-	applePage.ImageURL = ExtractLemgoImageURL(doc, pageURL)
+	// Extrahiere alle Bild-URLs (keine PDFs)
+	applePage.ImageURLs = ExtractLemgoImageURLs(doc, pageURL)
+	
+	// Setze ImageURL auf das erste Bild für Kompatibilität
+	if len(applePage.ImageURLs) > 0 {
+		applePage.ImageURL = applePage.ImageURLs[0]
+	}
 
 	// Extrahiere Text-Content
 	applePage.Text = ExtractLemgoStructuredText(doc)
@@ -236,9 +240,10 @@ func ExtractLemgoTitle(doc *html.Node) string {
 	return strings.TrimSpace(title)
 }
 
-// ExtractLemgoImageURL extrahiert eine zufällige Bild-URL von der Lemgo-Seite
-func ExtractLemgoImageURL(doc *html.Node, pageURL string) string {
+// ExtractLemgoImageURLs extrahiert alle Bild-URLs von der Lemgo-Seite (keine PDFs)
+func ExtractLemgoImageURLs(doc *html.Node, pageURL string) []string {
 	var imageURLs []string
+	seen := make(map[string]bool) // Verhindere Duplikate
 	var traverse func(*html.Node)
 
 	traverse = func(n *html.Node) {
@@ -246,9 +251,10 @@ func ExtractLemgoImageURL(doc *html.Node, pageURL string) string {
 			for _, attr := range n.Attr {
 				if attr.Key == "href" {
 					href := attr.Val
-					// Suche nach Links zu PDFs oder Bildern
-					if strings.HasSuffix(href, ".pdf") || strings.HasSuffix(href, ".jpg") ||
-						strings.HasSuffix(href, ".png") || strings.HasSuffix(href, ".gif") {
+					// Suche nach Links zu Bildern (KEINE PDFs)
+					if (strings.HasSuffix(href, ".jpg") || strings.HasSuffix(href, ".jpeg") ||
+						strings.HasSuffix(href, ".png") || strings.HasSuffix(href, ".gif") ||
+						strings.HasSuffix(href, ".webp")) && !strings.HasSuffix(href, ".pdf") {
 						var absURL string
 						if strings.HasPrefix(href, "http") {
 							absURL = href
@@ -259,7 +265,11 @@ func ExtractLemgoImageURL(doc *html.Node, pageURL string) string {
 							resolved, _ := baseURLParsed.Parse(href)
 							absURL = resolved.String()
 						}
-						imageURLs = append(imageURLs, absURL)
+						// Füge nur hinzu, wenn noch nicht vorhanden
+						if !seen[absURL] {
+							seen[absURL] = true
+							imageURLs = append(imageURLs, absURL)
+						}
 					}
 				}
 			}
@@ -270,7 +280,9 @@ func ExtractLemgoImageURL(doc *html.Node, pageURL string) string {
 			for _, attr := range n.Attr {
 				if attr.Key == "src" {
 					src := attr.Val
-					if src != "" && !strings.Contains(src, "spacer") && !strings.Contains(src, "pixel") {
+					// Nur echte Bilder, keine PDFs, Spacer oder Pixel
+					if src != "" && !strings.Contains(src, "spacer") && !strings.Contains(src, "pixel") &&
+						!strings.HasSuffix(strings.ToLower(src), ".pdf") {
 						var absURL string
 						if strings.HasPrefix(src, "http") {
 							absURL = src
@@ -281,7 +293,11 @@ func ExtractLemgoImageURL(doc *html.Node, pageURL string) string {
 							resolved, _ := baseURLParsed.Parse(src)
 							absURL = resolved.String()
 						}
-						imageURLs = append(imageURLs, absURL)
+						// Füge nur hinzu, wenn noch nicht vorhanden
+						if !seen[absURL] {
+							seen[absURL] = true
+							imageURLs = append(imageURLs, absURL)
+						}
 					}
 				}
 			}
@@ -294,12 +310,7 @@ func ExtractLemgoImageURL(doc *html.Node, pageURL string) string {
 
 	traverse(doc)
 
-	// Wähle eine zufällige Bild-URL
-	if len(imageURLs) > 0 {
-		return imageURLs[rand.Intn(len(imageURLs))]
-	}
-
-	return ""
+	return imageURLs
 }
 
 // ExtractLemgoStructuredText extrahiert strukturierten Text von der Lemgo-Seite
