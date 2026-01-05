@@ -1,0 +1,23 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+sorten-poster
+alte-sorten2social
+
+# Test binary
+*.test
+
+# Output of the go coverage tool
+*.out
+
+# Go workspace file
+go.work
+
+# Cache files
+apple_links_cache.json
+
+# Config files with secrets
+config.json
