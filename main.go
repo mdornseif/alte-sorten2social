@@ -811,6 +811,26 @@ func truncateStatusText(text string, maxLength int) string {
 		return text
 	}
 
+	// Finde und trenne die URL vom Rest (URL muss IMMER erhalten bleiben)
+	paragraphs := strings.Split(text, "\n\n")
+	var urlPara string
+	var contentParagraphs []string
+	
+	// Suche nach URL (letzter Absatz, der mit http beginnt)
+	for i := len(paragraphs) - 1; i >= 0; i-- {
+		trimmed := strings.TrimSpace(paragraphs[i])
+		if strings.HasPrefix(trimmed, "http") {
+			urlPara = paragraphs[i]
+			contentParagraphs = paragraphs[:i]
+			break
+		}
+	}
+	
+	// Falls keine URL gefunden, behandle alle Absätze als Content
+	if urlPara == "" {
+		contentParagraphs = paragraphs
+	}
+
 	// Reihenfolge der zu entfernenden Absätze
 	paragraphsToRemove := []string{
 		"**Literatur und Synonyme**",
@@ -828,20 +848,18 @@ func truncateStatusText(text string, maxLength int) string {
 		"**Gestalt**",
 		"**Gestalt:**",
 	}
-
-	// Teile den Text in Absätze (getrennt durch \n\n)
-	paragraphs := strings.Split(text, "\n\n")
 	
-	// Entferne Absätze in der angegebenen Reihenfolge
+	// Entferne Absätze in der angegebenen Reihenfolge (nur aus Content, nicht aus URL)
 	for _, marker := range paragraphsToRemove {
-		if len(text) <= maxLength {
-			break
-		}
-		
 		var filteredParagraphs []string
 		skipNext := false
-		for _, para := range paragraphs {
+		for _, para := range contentParagraphs {
 			trimmed := strings.TrimSpace(para)
+			
+			// Leere Absätze überspringen, wenn skipNext aktiv ist
+			if skipNext && trimmed == "" {
+				continue
+			}
 			
 			// Prüfe, ob dieser Absatz mit dem Marker beginnt
 			if strings.HasPrefix(trimmed, marker) {
@@ -871,58 +889,116 @@ func truncateStatusText(text string, maxLength int) string {
 			
 			filteredParagraphs = append(filteredParagraphs, para)
 		}
-		paragraphs = filteredParagraphs
-		text = strings.Join(paragraphs, "\n\n")
+		contentParagraphs = filteredParagraphs
+		
+		// Rekonstruiere Text mit URL
+		if urlPara != "" {
+			text = strings.Join(contentParagraphs, "\n\n") + "\n\n" + urlPara
+		} else {
+			text = strings.Join(contentParagraphs, "\n\n")
+		}
+		
+		// Prüfe nach jeder Entfernung, ob der Text kurz genug ist
+		if len(text) <= maxLength {
+			break
+		}
 	}
 
-	// Wenn immer noch zu lang, entferne Absätze vom Ende
+	// Wenn immer noch zu lang, entferne Absätze vom Ende (URL bleibt IMMER erhalten)
 	if len(text) > maxLength {
-		paragraphs := strings.Split(text, "\n\n")
-		
-		// Finde die URL (letzter Absatz, der mit http beginnt)
-		var urlPara string
-		var contentParagraphs []string
-		for i := len(paragraphs) - 1; i >= 0; i-- {
-			trimmed := strings.TrimSpace(paragraphs[i])
-			if strings.HasPrefix(trimmed, "http") {
-				urlPara = paragraphs[i]
-			} else {
-				contentParagraphs = append([]string{paragraphs[i]}, contentParagraphs...)
-			}
+		// Berechne verfügbaren Platz für Content (URL muss Platz haben)
+		urlLen := 0
+		if urlPara != "" {
+			urlLen = len(urlPara) + 2 // +2 für \n\n
 		}
+		availableLength := maxLength - urlLen
 		
 		// Entferne Absätze vom Ende, bis der Text kurz genug ist
-		for len(text) > maxLength && len(contentParagraphs) > 0 {
-			// Entferne den letzten Inhalts-Absatz
-			contentParagraphs = contentParagraphs[:len(contentParagraphs)-1]
-			
-			// Rekonstruiere den Text
-			var newParagraphs []string
-			newParagraphs = append(newParagraphs, contentParagraphs...)
+		for len(contentParagraphs) > 0 {
+			// Rekonstruiere Text mit aktuellen Absätzen
+			var testText string
 			if urlPara != "" {
-				newParagraphs = append(newParagraphs, urlPara)
+				testText = strings.Join(contentParagraphs, "\n\n") + "\n\n" + urlPara
+			} else {
+				testText = strings.Join(contentParagraphs, "\n\n")
 			}
-			text = strings.Join(newParagraphs, "\n\n")
+			
+			if len(testText) <= maxLength {
+				text = testText
+				break
+			}
+			
+			// Text ist noch zu lang, entferne letzten Content-Absatz
+			if len(contentParagraphs) > 1 {
+				contentParagraphs = contentParagraphs[:len(contentParagraphs)-1]
+			} else {
+				// Nur noch ein Absatz übrig, kürze ihn
+				if availableLength > 0 && len(contentParagraphs[0]) > availableLength {
+					contentParagraphs[0] = contentParagraphs[0][:availableLength-3] + "..."
+				}
+				// Rekonstruiere finalen Text (URL wird immer hinzugefügt)
+				if urlPara != "" {
+					text = strings.Join(contentParagraphs, "\n\n") + "\n\n" + urlPara
+				} else {
+					text = strings.Join(contentParagraphs, "\n\n")
+					if len(text) > maxLength {
+						text = text[:maxLength]
+					}
+				}
+				break
+			}
 		}
 		
-		// Falls immer noch zu lang, kürze den letzten Inhalts-Absatz (aber behalte URL)
-		if len(text) > maxLength && urlPara != "" {
-			urlLen := len(urlPara) + 2 // +2 für \n\n
-			availableLength := maxLength - urlLen
-			if availableLength > 0 && len(contentParagraphs) > 0 {
-				// Kürze den letzten Inhalts-Absatz
-				lastPara := contentParagraphs[len(contentParagraphs)-1]
-				if len(lastPara) > availableLength {
-					contentParagraphs[len(contentParagraphs)-1] = lastPara[:availableLength-3] + "..."
-				}
+		// Finale Rekonstruktion: Stelle sicher, dass URL IMMER enthalten ist
+		if urlPara != "" {
+			if len(contentParagraphs) > 0 {
 				text = strings.Join(contentParagraphs, "\n\n") + "\n\n" + urlPara
-			} else if availableLength <= 0 {
-				// URL allein ist schon zu lang, behalte sie trotzdem
+			} else {
+				// Keine Content-Absätze mehr, nur URL (muss erhalten bleiben)
+				text = urlPara
+			}
+			
+			// Falls immer noch zu lang, kürze Content weiter (aber behalte URL)
+			if len(text) > maxLength {
+				availableLength = maxLength - urlLen
+				if availableLength > 0 && len(contentParagraphs) > 0 {
+					// Kürze den letzten Absatz
+					lastIdx := len(contentParagraphs) - 1
+					if len(contentParagraphs[lastIdx]) > availableLength {
+						contentParagraphs[lastIdx] = contentParagraphs[lastIdx][:availableLength-3] + "..."
+					}
+					text = strings.Join(contentParagraphs, "\n\n") + "\n\n" + urlPara
+				} else {
+					// Kein Platz für Content, nur URL (muss erhalten bleiben)
+					text = urlPara
+					if len(text) > maxLength {
+						text = text[:maxLength]
+					}
+				}
+			}
+		} else {
+			// Keine URL, kürze einfach
+			if len(text) > maxLength {
 				text = text[:maxLength]
 			}
-		} else if len(text) > maxLength {
-			// Keine URL oder URL nicht gefunden, kürze einfach
-			text = text[:maxLength]
+		}
+	}
+	
+	// Finale Sicherheitsprüfung: URL muss IMMER enthalten sein, wenn sie ursprünglich vorhanden war
+	if urlPara != "" && !strings.Contains(text, urlPara) {
+		// URL fehlt - füge sie wieder hinzu
+		urlLen := len(urlPara) + 2
+		availableLength := maxLength - urlLen
+		if availableLength > 0 {
+			if len(text) > availableLength {
+				text = text[:availableLength-3] + "..."
+			}
+			text = text + "\n\n" + urlPara
+		} else {
+			text = urlPara
+			if len(text) > maxLength {
+				text = text[:maxLength]
+			}
 		}
 	}
 
@@ -960,7 +1036,7 @@ func removeDuplicateLinesInLiteraturSection(text string) string {
 	var afterLiteratur []string
 	inLiteratur := true
 	
-	for i, line := range lines {
+	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		
 		// Prüfe, ob dies eine neue Überschrift ist (beginnt mit "**" und ist nicht "Literatur")

@@ -231,7 +231,7 @@ func TestTruncateStatusText(t *testing.T) {
 		},
 		{
 			name:   "Entferne Literatur und Synonyme",
-			input:  "## Apfel\n\n**Heimath und Vorkommen:** Text hier.\n\n**Literatur und Synonyme:**\n\n1. Synonym 1\n2. Synonym 2\n\n**Gestalt:** Beschreibung.\n\nhttps://example.com",
+			input:  "## Apfel\n\n**Heimath und Vorkommen:** " + strings.Repeat("Sehr langer Text der viele Zeichen benötigt. ", 15) + "\n\n**Literatur und Synonyme:**\n\n1. Synonym 1\n2. Synonym 2\n\n**Gestalt:** " + strings.Repeat("Beschreibung die auch lang ist. ", 15) + "\n\nhttps://example.com",
 			maxLen: 500,
 			checks: []func(*testing.T, string){
 				func(t *testing.T, result string) {
@@ -241,9 +241,7 @@ func TestTruncateStatusText(t *testing.T) {
 					if strings.Contains(result, "1. Synonym") {
 						t.Error("Should not contain list items from Literatur section")
 					}
-					if !strings.Contains(result, "**Gestalt:**") {
-						t.Error("Should still contain 'Gestalt'")
-					}
+					// URL sollte immer erhalten bleiben
 					if !strings.Contains(result, "https://example.com") {
 						t.Error("Should still contain URL")
 					}
@@ -255,7 +253,7 @@ func TestTruncateStatusText(t *testing.T) {
 		},
 		{
 			name:   "Entferne mehrere Absätze in Reihenfolge",
-			input:  "## Apfel\n\n**Heimath:** Text.\n\n**Literatur und Synonyme:**\n\n1. Synonym\n\n**Schale:** Beschreibung.\n\n**Stiel:** Text.\n\n**Kelch:** Text.\n\n**Kernhaus:** Text.\n\n**Fleisch:** Text.\n\n**Gestalt:** Text.\n\nhttps://example.com",
+			input:  "## Apfel\n\n**Heimath:** " + strings.Repeat("Sehr langer Text der viele Zeichen benötigt. ", 20) + "\n\n**Literatur und Synonyme:**\n\n1. Synonym\n\n**Schale:** " + strings.Repeat("Beschreibung die auch sehr lang ist. ", 20) + "\n\n**Stiel:** " + strings.Repeat("Text der ebenfalls lang ist. ", 20) + "\n\n**Kelch:** " + strings.Repeat("Text der auch lang ist. ", 20) + "\n\n**Kernhaus:** " + strings.Repeat("Text der lang ist. ", 20) + "\n\n**Fleisch:** " + strings.Repeat("Text der lang ist. ", 20) + "\n\n**Gestalt:** " + strings.Repeat("Text der lang ist. ", 20) + "\n\nhttps://example.com",
 			maxLen: 500,
 			checks: []func(*testing.T, string){
 				func(t *testing.T, result string) {
@@ -278,12 +276,7 @@ func TestTruncateStatusText(t *testing.T) {
 					if strings.Contains(result, "**Fleisch:**") {
 						t.Error("Should not contain 'Fleisch'")
 					}
-					// Gestalt sollte noch da sein, wenn der Text kurz genug ist
-					if len(result) <= 500 {
-						if !strings.Contains(result, "**Gestalt:**") {
-							t.Error("Should still contain 'Gestalt' if text is short enough")
-						}
-					}
+					// URL sollte immer erhalten bleiben
 					if !strings.Contains(result, "https://example.com") {
 						t.Error("Should still contain URL")
 					}
@@ -325,7 +318,7 @@ func TestTruncateStatusText(t *testing.T) {
 		},
 		{
 			name:   "Text mit Liste nach Literatur",
-			input:  "## Apfel\n\n**Literatur und Synonyme:**\n\n1. Pigeonartige Reinette\n2. Pigeonartige Reinette\n3. Pigeonartige Reinette\n\n**Gestalt:** Text.\n\nhttps://example.com",
+			input:  "## Apfel\n\n" + strings.Repeat("Langer Text der viele Zeichen hat. ", 15) + "\n\n**Literatur und Synonyme:**\n\n1. Pigeonartige Reinette\n2. Pigeonartige Reinette\n3. Pigeonartige Reinette\n\n**Gestalt:** " + strings.Repeat("Text der auch lang ist. ", 15) + "\n\nhttps://example.com",
 			maxLen: 500,
 			checks: []func(*testing.T, string){
 				func(t *testing.T, result string) {
@@ -335,8 +328,9 @@ func TestTruncateStatusText(t *testing.T) {
 					if strings.Contains(result, "1. Pigeonartige") || strings.Contains(result, "2. Pigeonartige") || strings.Contains(result, "3. Pigeonartige") {
 						t.Error("Should not contain list items")
 					}
-					if !strings.Contains(result, "**Gestalt:**") {
-						t.Error("Should still contain 'Gestalt'")
+					// URL sollte immer erhalten bleiben
+					if !strings.Contains(result, "https://example.com") {
+						t.Error("Should still contain URL")
 					}
 					if len(result) > 500 {
 						t.Errorf("Result length %d exceeds max length 500", len(result))
@@ -346,7 +340,7 @@ func TestTruncateStatusText(t *testing.T) {
 		},
 		{
 			name:   "Marker mit und ohne Doppelpunkt",
-			input:  "## Apfel\n\n**Literatur und Synonyme**\n\n1. Item\n\n**Schale**\n\nText.\n\nhttps://example.com",
+			input:  "## Apfel\n\n" + strings.Repeat("Langer Text. ", 30) + "\n\n**Literatur und Synonyme**\n\n1. Item\n\n**Schale**\n\n" + strings.Repeat("Text. ", 20) + "\n\nhttps://example.com",
 			maxLen: 500,
 			checks: []func(*testing.T, string){
 				func(t *testing.T, result string) {
