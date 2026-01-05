@@ -806,6 +806,129 @@ func extractStructuredText(doc *html.Node) string {
 	return text
 }
 
+func truncateStatusText(text string, maxLength int) string {
+	if len(text) <= maxLength {
+		return text
+	}
+
+	// Reihenfolge der zu entfernenden Absätze
+	paragraphsToRemove := []string{
+		"**Literatur und Synonyme**",
+		"**Literatur und Synonyme:**",
+		"**Schale**",
+		"**Schale:**",
+		"**Stiel**",
+		"**Stiel:**",
+		"**Kelch**",
+		"**Kelch:**",
+		"**Kernhaus**",
+		"**Kernhaus:**",
+		"**Fleisch**",
+		"**Fleisch:**",
+		"**Gestalt**",
+		"**Gestalt:**",
+	}
+
+	// Teile den Text in Absätze (getrennt durch \n\n)
+	paragraphs := strings.Split(text, "\n\n")
+	
+	// Entferne Absätze in der angegebenen Reihenfolge
+	for _, marker := range paragraphsToRemove {
+		if len(text) <= maxLength {
+			break
+		}
+		
+		var filteredParagraphs []string
+		skipNext := false
+		for _, para := range paragraphs {
+			trimmed := strings.TrimSpace(para)
+			
+			// Prüfe, ob dieser Absatz mit dem Marker beginnt
+			if strings.HasPrefix(trimmed, marker) {
+				// Überspringe diesen Absatz und markiere, dass der nächste auch übersprungen werden soll (falls es eine Liste ist)
+				skipNext = true
+				continue
+			}
+			
+			// Wenn der vorherige Absatz entfernt wurde, prüfe ob dieser eine Liste ist
+			if skipNext {
+				// Prüfe, ob dieser Absatz eine nummerierte Liste ist (beginnt mit Zahl)
+				if len(trimmed) > 0 {
+					firstChar := trimmed[0]
+					if firstChar >= '0' && firstChar <= '9' {
+						// Dies ist eine Liste, überspringe sie auch
+						continue
+					}
+				}
+				// Wenn eine neue Überschrift (beginnt mit **), stoppe das Überspringen
+				if strings.HasPrefix(trimmed, "**") {
+					skipNext = false
+				} else {
+					// Weiterhin überspringen, da dies noch zum vorherigen Abschnitt gehört
+					continue
+				}
+			}
+			
+			filteredParagraphs = append(filteredParagraphs, para)
+		}
+		paragraphs = filteredParagraphs
+		text = strings.Join(paragraphs, "\n\n")
+	}
+
+	// Wenn immer noch zu lang, entferne Absätze vom Ende
+	if len(text) > maxLength {
+		paragraphs := strings.Split(text, "\n\n")
+		
+		// Finde die URL (letzter Absatz, der mit http beginnt)
+		var urlPara string
+		var contentParagraphs []string
+		for i := len(paragraphs) - 1; i >= 0; i-- {
+			trimmed := strings.TrimSpace(paragraphs[i])
+			if strings.HasPrefix(trimmed, "http") {
+				urlPara = paragraphs[i]
+			} else {
+				contentParagraphs = append([]string{paragraphs[i]}, contentParagraphs...)
+			}
+		}
+		
+		// Entferne Absätze vom Ende, bis der Text kurz genug ist
+		for len(text) > maxLength && len(contentParagraphs) > 0 {
+			// Entferne den letzten Inhalts-Absatz
+			contentParagraphs = contentParagraphs[:len(contentParagraphs)-1]
+			
+			// Rekonstruiere den Text
+			var newParagraphs []string
+			newParagraphs = append(newParagraphs, contentParagraphs...)
+			if urlPara != "" {
+				newParagraphs = append(newParagraphs, urlPara)
+			}
+			text = strings.Join(newParagraphs, "\n\n")
+		}
+		
+		// Falls immer noch zu lang, kürze den letzten Inhalts-Absatz (aber behalte URL)
+		if len(text) > maxLength && urlPara != "" {
+			urlLen := len(urlPara) + 2 // +2 für \n\n
+			availableLength := maxLength - urlLen
+			if availableLength > 0 && len(contentParagraphs) > 0 {
+				// Kürze den letzten Inhalts-Absatz
+				lastPara := contentParagraphs[len(contentParagraphs)-1]
+				if len(lastPara) > availableLength {
+					contentParagraphs[len(contentParagraphs)-1] = lastPara[:availableLength-3] + "..."
+				}
+				text = strings.Join(contentParagraphs, "\n\n") + "\n\n" + urlPara
+			} else if availableLength <= 0 {
+				// URL allein ist schon zu lang, behalte sie trotzdem
+				text = text[:maxLength]
+			}
+		} else if len(text) > maxLength {
+			// Keine URL oder URL nicht gefunden, kürze einfach
+			text = text[:maxLength]
+		}
+	}
+
+	return text
+}
+
 func removeDuplicateLinesInLiteraturSection(text string) string {
 	// Finde den "Literatur und Synonyme:" Abschnitt
 	literaturMarker := "**Literatur und Synonyme**"
@@ -1469,8 +1592,13 @@ func postToMastodon(config *Config, applePage *ApplePage) error {
 	// Link am Ende
 	statusBuilder.WriteString(applePage.URL)
 
+	statusText := statusBuilder.String()
+	
+	// Kürze den Text auf maximal 500 Zeichen
+	statusText = truncateStatusText(statusText, 500)
+
 	status := MastodonStatus{
-		Status:     statusBuilder.String(),
+		Status:     statusText,
 		Visibility: "public", // Öffentlich, boostbar und quotierbar
 		Sensitive:  false,    // Keine Content-Warnung
 	}
