@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"golang.org/x/net/html"
 	"golang.org/x/text/encoding/charmap"
@@ -241,11 +242,13 @@ func ExtractLemgoTitle(doc *html.Node) string {
 }
 
 // ExtractLemgoImageURLs extrahiert alle Bild-URLs von der Lemgo-Seite (keine PDFs)
+// Folgt den Links zu den Bildern und sucht nach größeren Versionen
 func ExtractLemgoImageURLs(doc *html.Node, pageURL string) []string {
-	var imageURLs []string
+	var imageLinks []string // Links, die zu Bildern führen
 	seen := make(map[string]bool) // Verhindere Duplikate
 	var traverse func(*html.Node)
 
+	// Erste Durchlauf: Finde alle Links, die zu Bildern führen könnten
 	traverse = func(n *html.Node) {
 		if n.Type == html.ElementNode && n.Data == "a" {
 			for _, attr := range n.Attr {
@@ -268,19 +271,120 @@ func ExtractLemgoImageURLs(doc *html.Node, pageURL string) []string {
 						// Füge nur hinzu, wenn noch nicht vorhanden
 						if !seen[absURL] {
 							seen[absURL] = true
-							imageURLs = append(imageURLs, absURL)
+							imageLinks = append(imageLinks, absURL)
 						}
 					}
 				}
 			}
 		}
 
-		// Suche auch nach img-Tags
+		// Suche auch nach img-Tags innerhalb von Links
+		if n.Type == html.ElementNode && n.Data == "img" {
+			// Prüfe, ob das img in einem Link ist
+			parent := n.Parent
+			for parent != nil {
+				if parent.Type == html.ElementNode && parent.Data == "a" {
+					for _, attr := range parent.Attr {
+						if attr.Key == "href" {
+							href := attr.Val
+							// Wenn der Link zu einer Seite führt (nicht direkt zu einem Bild)
+							if !strings.HasSuffix(href, ".jpg") && !strings.HasSuffix(href, ".jpeg") &&
+								!strings.HasSuffix(href, ".png") && !strings.HasSuffix(href, ".gif") &&
+								!strings.HasSuffix(href, ".webp") && !strings.HasSuffix(href, ".pdf") {
+								var absURL string
+								if strings.HasPrefix(href, "http") {
+									absURL = href
+								} else if strings.HasPrefix(href, "/") {
+									absURL = lemgoBaseURL + strings.TrimPrefix(href, "/")
+								} else {
+									baseURLParsed, _ := url.Parse(pageURL)
+									resolved, _ := baseURLParsed.Parse(href)
+									absURL = resolved.String()
+								}
+								if !seen[absURL] {
+									seen[absURL] = true
+									imageLinks = append(imageLinks, absURL)
+								}
+							}
+							break
+						}
+					}
+					break
+				}
+				parent = parent.Parent
+			}
+		}
+
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			traverse(c)
+		}
+	}
+
+	traverse(doc)
+
+	// Zweite Durchlauf: Folge den Links und suche nach größeren Bildern
+	var finalImageURLs []string
+	for _, link := range imageLinks {
+		// Wenn der Link direkt zu einem Bild führt, verwende ihn
+		if strings.HasSuffix(strings.ToLower(link), ".jpg") || strings.HasSuffix(strings.ToLower(link), ".jpeg") ||
+			strings.HasSuffix(strings.ToLower(link), ".png") || strings.HasSuffix(strings.ToLower(link), ".gif") ||
+			strings.HasSuffix(strings.ToLower(link), ".webp") {
+			finalImageURLs = append(finalImageURLs, link)
+		} else {
+			// Folge dem Link und suche nach größeren Bildern
+			largerImage := findLargerImageOnPage(link)
+			if largerImage != "" {
+				finalImageURLs = append(finalImageURLs, largerImage)
+			} else {
+				// Falls kein größeres Bild gefunden, verwende den ursprünglichen Link
+				// (falls er zu einem Bild führt)
+				finalImageURLs = append(finalImageURLs, link)
+			}
+		}
+	}
+
+	return finalImageURLs
+}
+
+// findLargerImageOnPage folgt einem Link und sucht nach größeren Bildern
+func findLargerImageOnPage(pageURL string) string {
+	resp, err := http.Get(pageURL)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return ""
+	}
+
+	// Konvertiere von Windows-1252 zu UTF-8
+	decoder := charmap.Windows1252.NewDecoder()
+	utf8Body, err := decoder.Bytes(body)
+	if err != nil {
+		utf8Body = body
+	}
+
+	doc, err := html.Parse(strings.NewReader(string(utf8Body)))
+	if err != nil {
+		return ""
+	}
+
+	var largestImage string
+	var largestSize int64 = 0
+
+	// Suche nach allen Bildern auf der Seite
+	var traverse func(*html.Node)
+	traverse = func(n *html.Node) {
 		if n.Type == html.ElementNode && n.Data == "img" {
 			for _, attr := range n.Attr {
 				if attr.Key == "src" {
 					src := attr.Val
-					// Nur echte Bilder, keine PDFs, Spacer oder Pixel
 					if src != "" && !strings.Contains(src, "spacer") && !strings.Contains(src, "pixel") &&
 						!strings.HasSuffix(strings.ToLower(src), ".pdf") {
 						var absURL string
@@ -293,10 +397,40 @@ func ExtractLemgoImageURLs(doc *html.Node, pageURL string) []string {
 							resolved, _ := baseURLParsed.Parse(src)
 							absURL = resolved.String()
 						}
-						// Füge nur hinzu, wenn noch nicht vorhanden
-						if !seen[absURL] {
-							seen[absURL] = true
-							imageURLs = append(imageURLs, absURL)
+
+						// Prüfe die Größe des Bildes (durch HTTP HEAD Request)
+						if size := getImageSize(absURL); size > largestSize {
+							largestSize = size
+							largestImage = absURL
+						}
+					}
+				}
+			}
+		}
+
+		// Suche auch nach Links zu Bildern
+		if n.Type == html.ElementNode && n.Data == "a" {
+			for _, attr := range n.Attr {
+				if attr.Key == "href" {
+					href := attr.Val
+					if (strings.HasSuffix(href, ".jpg") || strings.HasSuffix(href, ".jpeg") ||
+						strings.HasSuffix(href, ".png") || strings.HasSuffix(href, ".gif") ||
+						strings.HasSuffix(href, ".webp")) && !strings.HasSuffix(href, ".pdf") {
+						var absURL string
+						if strings.HasPrefix(href, "http") {
+							absURL = href
+						} else if strings.HasPrefix(href, "/") {
+							absURL = lemgoBaseURL + strings.TrimPrefix(href, "/")
+						} else {
+							baseURLParsed, _ := url.Parse(pageURL)
+							resolved, _ := baseURLParsed.Parse(href)
+							absURL = resolved.String()
+						}
+
+						// Prüfe die Größe des Bildes
+						if size := getImageSize(absURL); size > largestSize {
+							largestSize = size
+							largestImage = absURL
 						}
 					}
 				}
@@ -310,7 +444,28 @@ func ExtractLemgoImageURLs(doc *html.Node, pageURL string) []string {
 
 	traverse(doc)
 
-	return imageURLs
+	return largestImage
+}
+
+// getImageSize macht einen HEAD Request, um die Größe eines Bildes zu ermitteln
+func getImageSize(imageURL string) int64 {
+	req, err := http.NewRequest("HEAD", imageURL, nil)
+	if err != nil {
+		return 0
+	}
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return 0
+	}
+
+	return resp.ContentLength
 }
 
 // ExtractLemgoStructuredText extrahiert strukturierten Text von der Lemgo-Seite
