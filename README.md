@@ -47,6 +47,60 @@ Die Felder `client_id`, `client_secret` und `access_token` werden automatisch be
 
 **Hinweis zur Authentifizierung**: Beim ersten Lauf wird eine OAuth-Authentifizierung durchgeführt. Das Programm zeigt eine URL an, die du im Browser öffnen musst, um die Anwendung zu autorisieren. Nach der Autorisierung erhältst du einen Authorization Code, den du in das Programm eingibst. Das Access Token wird dann in der Config-Datei gespeichert und für zukünftige Läufe verwendet.
 
+## Test-Modus
+
+Das Programm unterstützt einen Test-Modus, der es ermöglicht, die generierten Postings zu überprüfen, ohne sie tatsächlich zu Mastodon zu senden.
+
+### Test-Modus aktivieren
+
+Führe das Programm mit dem `-test` Flag aus:
+
+```bash
+go run . -test
+```
+
+oder
+
+```bash
+./sorten-poster -test
+```
+
+### Was passiert im Test-Modus?
+
+- **Keine Konfiguration erforderlich**: Im Test-Modus wird keine `config.json` benötigt, da keine Verbindung zu Mastodon hergestellt wird.
+- **Console-Ausgabe**: Das generierte Posting wird vollständig auf der Konsole ausgegeben, inklusive:
+  - Titel als Überschrift
+  - Extrahierter Text-Content
+  - URL der Quelle
+  - Bild-URL (falls vorhanden)
+- **Keine Netzwerk-Requests**: Es werden keine Daten zu Mastodon gesendet, aber die Apfel-Seiten werden weiterhin von der WUR-Bibliothek geladen.
+- **Cache funktioniert**: Der Cache für Apfel-Links funktioniert auch im Test-Modus normal.
+
+### Beispiel-Ausgabe
+
+```
+Links aus Cache geladen: 100 eindeutige Apfel-Seiten
+Ausgewählte Seite: https://library.wur.nl/speccol/fruitvrij/aepfel/Aepf1/Ae028.htm
+[TEST-MODUS] Bild würde geladen werden von: https://library.wur.nl/speccol/fruitvrij/aepfel/Aepf1/Images/Pl28.jpg
+=== TEST-MODUS: Posting würde folgendermaßen aussehen ===
+
+## Baumann's Reinette
+
+**Heimath und Vorkommen:** Beschreibung der Herkunft...
+
+https://library.wur.nl/speccol/fruitvrij/aepfel/Aepf1/Ae028.htm
+
+Bild-URL: https://library.wur.nl/speccol/fruitvrij/aepfel/Aepf1/Images/Pl28.jpg
+=== ENDE TEST-MODUS ===
+Test-Modus: Posting wurde auf Konsole ausgegeben (nicht gesendet)
+```
+
+Der Test-Modus ist besonders nützlich für:
+- Entwicklung und Debugging
+- Überprüfung der Text-Extraktion und Formatierung
+- Testen der Text-Kürzung auf 500 Zeichen
+- Validierung der Duplikat-Entfernung in der "Literatur und Synonyme"-Sektion
+
 ## Verwendung
 
 ```bash
