@@ -21,3 +21,5 @@ apple_links_cache.json
 
 # Config files with secrets
 config.json
+apple_links_cache_wurnl.json
+apple_links_cache_lemgo.json

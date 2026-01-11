@@ -192,6 +192,22 @@ func extractImageURL(doc *html.Node, pageURL string) string {
 	return imgURL
 }
 
+// getAttr gibt den Wert eines Attributes zurück (case-insensitive)
+func getAttr(n *html.Node, key string) string {
+	for _, attr := range n.Attr {
+		if strings.EqualFold(attr.Key, key) {
+			return attr.Val
+		}
+	}
+	return ""
+}
+
+// hasStyleAttribute prüft, ob ein Element ein style-Attribut mit dem angegebenen Wert enthält
+func hasStyleAttribute(n *html.Node, styleValue string) bool {
+	style := getAttr(n, "style")
+	return strings.Contains(style, styleValue)
+}
+
 func extractTitle(doc *html.Node) string {
 	// Finde den body
 	var bodyNode *html.Node
@@ -211,128 +227,82 @@ func extractTitle(doc *html.Node) string {
 		return ""
 	}
 
-	// Finde den ersten Paragraph nach der Navigationstabelle
-	var title string
-	var inNavTable bool
-	var pastNavTable bool
-	var traverse func(*html.Node)
-
-	traverse = func(n *html.Node) {
-		if title != "" {
+	// Finde den ersten <p> Element mit align="CENTER" und style="text-indent: 0; line-height: 200%; margin: 0"
+	// der ein <font size="6"> Element enthält
+	var titlePara *html.Node
+	var findTitlePara func(*html.Node)
+	findTitlePara = func(n *html.Node) {
+		if titlePara != nil {
 			return
 		}
 
-		if n.Type == html.ElementNode && n.Data == "table" {
-			inNavTable = true
-		}
-
-		if n.Type == html.ElementNode && n.Data == "p" && pastNavTable {
-			text := extractTextFromNode(n)
-			text = strings.TrimSpace(text)
-			// Überspringe leere Absätze und Navigations-Texte
-			if text != "" &&
-				!strings.EqualFold(text, "HAUPTMENU") &&
-				!strings.EqualFold(text, "SORTENVERZEICHNIS") &&
-				!strings.EqualFold(text, "VORIGE") &&
-				!strings.EqualFold(text, "NÄCHSTE") &&
-				len(text) < 200 {
-				title = text
-				return
-			}
-		}
-
-		// Nach der Tabelle sind wir vorbei an der Navigation
-		if inNavTable && n.Type == html.ElementNode && n.Data == "table" {
-			var checkChildren func(*html.Node) bool
-			checkChildren = func(node *html.Node) bool {
-				for c := node.FirstChild; c != nil; c = c.NextSibling {
-					if c.Type == html.ElementNode && c.Data == "table" {
-						return checkChildren(c)
-					}
-					if c.Type == html.TextNode {
-						text := strings.TrimSpace(c.Data)
-						if strings.Contains(text, "HAUPTMENU") || strings.Contains(text, "VORIGE") {
-							return true
+		if n.Type == html.ElementNode && n.Data == "p" {
+			align := getAttr(n, "align")
+			if strings.EqualFold(align, "CENTER") || strings.EqualFold(align, "center") {
+				// Prüfe, ob das style-Attribut den erwarteten Wert hat
+				if hasStyleAttribute(n, "line-height: 200%") {
+					// Prüfe, ob ein <font size="6"> Element enthalten ist
+					var findFont func(*html.Node) bool
+					findFont = func(node *html.Node) bool {
+						if node.Type == html.ElementNode && node.Data == "font" {
+							size := getAttr(node, "size")
+							if size == "6" || strings.EqualFold(size, "6") {
+								return true
+							}
 						}
+						for c := node.FirstChild; c != nil; c = c.NextSibling {
+							if findFont(c) {
+								return true
+							}
+						}
+						return false
 					}
-					if checkChildren(c) {
-						return true
+					if findFont(n) {
+						titlePara = n
+						return
 					}
 				}
-				return false
-			}
-			if checkChildren(n) {
-				// Diese Tabelle ist die Navigation
-			} else {
-				pastNavTable = true
-			}
-		}
-
-		// Wenn wir nach der Tabelle sind, markiere es
-		if inNavTable {
-			var hasNavText func(*html.Node) bool
-			hasNavText = func(node *html.Node) bool {
-				for c := node.FirstChild; c != nil; c = c.NextSibling {
-					if c.Type == html.TextNode {
-						text := strings.ToUpper(strings.TrimSpace(c.Data))
-						if strings.Contains(text, "HAUPTMENU") || strings.Contains(text, "VORIGE") {
-							return true
-						}
-					}
-					if hasNavText(c) {
-						return true
-					}
-				}
-				return false
-			}
-			if !hasNavText(n) && n.Type == html.ElementNode && n.Data != "table" {
-				pastNavTable = true
-				inNavTable = false
 			}
 		}
 
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			traverse(c)
+			findTitlePara(c)
 		}
 	}
+	findTitlePara(bodyNode)
 
-	// Einfacherer Ansatz: Finde den ersten Paragraph, der nicht in einer Tabelle ist
-	var firstPara *html.Node
-	var findFirstPara func(*html.Node, bool)
-	findFirstPara = func(n *html.Node, inTable bool) {
-		if firstPara != nil {
-			return
-		}
-		if n.Type == html.ElementNode && n.Data == "table" {
-			inTable = true
-		}
-		if n.Type == html.ElementNode && n.Data == "p" && !inTable {
-			text := extractTextFromNode(n)
-			text = strings.TrimSpace(text)
-			if text != "" && len(text) < 200 &&
-				!strings.EqualFold(text, "HAUPTMENU") &&
-				!strings.EqualFold(text, "SORTENVERZEICHNIS") {
-				firstPara = n
-				return
+	if titlePara != nil {
+		// Extrahiere Text aus dem <font size="6"> Element innerhalb des Paragraphs
+		var titleText string
+		var extractFromFont func(*html.Node)
+		extractFromFont = func(n *html.Node) {
+			if n.Type == html.ElementNode && n.Data == "font" {
+				size := getAttr(n, "size")
+				if size == "6" || strings.EqualFold(size, "6") {
+					// Extrahiere Text aus diesem font-Element
+					titleText = extractTextFromNode(n)
+					return
+				}
+			}
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				extractFromFont(c)
 			}
 		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			findFirstPara(c, inTable)
+		extractFromFont(titlePara)
+
+		if titleText != "" {
+			// Normalisiere Whitespace (Newlines zu Leerzeichen)
+			titleText = strings.ReplaceAll(titleText, "\n", " ")
+			titleText = strings.ReplaceAll(titleText, "\r", " ")
+			titleText = strings.Join(strings.Fields(titleText), " ")
+			titleText = strings.TrimSpace(titleText)
+			// Entferne Punkt am Ende, falls vorhanden
+			titleText = strings.TrimSuffix(titleText, ".")
+			return strings.TrimSpace(titleText)
 		}
 	}
-	findFirstPara(bodyNode, false)
 
-	if firstPara != nil {
-		title = extractTextFromNode(firstPara)
-		// Normalisiere Newlines zu Leerzeichen, bevor cleanTitle aufgerufen wird
-		title = strings.ReplaceAll(title, "\n", " ")
-		title = strings.ReplaceAll(title, "\r", " ")
-		title = strings.TrimSpace(title)
-		// Entferne Referenz-Teile aus dem Titel
-		title = cleanTitle(title)
-	}
-
-	return title
+	return ""
 }
 
 func cleanTitle(title string) string {

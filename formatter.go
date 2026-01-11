@@ -566,6 +566,14 @@ func postToMastodon(config *Config, applePage *ApplePage, testMode bool) error {
 		} else if applePage.ImageURL != "" {
 			fmt.Printf("Bild-URL: %s\n", applePage.ImageURL)
 		}
+		fmt.Println()
+		fmt.Println("=== JSON, das zu GoToSocial gepostet würde ===")
+		jsonData, err := json.MarshalIndent(status, "", "  ")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fehler beim Marshalling des JSON: %v\n", err)
+		} else {
+			fmt.Println(string(jsonData))
+		}
 		fmt.Println("=== ENDE TEST-MODUS ===")
 		return nil
 	}

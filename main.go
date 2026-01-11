@@ -93,9 +93,13 @@ func main() {
 	// Parse command line flags
 	configPath := flag.String("config", "config.json", "Pfad zur Konfigurationsdatei")
 	testMode := flag.Bool("test", false, "Test-Modus: Posting wird nur auf Konsole ausgegeben, nicht zu Mastodon gesendet")
+	dryRun := flag.Bool("dry-run", false, "Dry-Run-Modus: Posting wird nur auf Konsole ausgegeben, nicht zu Mastodon gesendet (Alias für -test)")
 	sourceFlag := flag.String("source", "", "Quelle: 'wurnl' oder 'lemgo' (leer = zufällig)")
 	flag.Parse()
 	globalConfigPath = *configPath
+
+	// Kombiniere test und dry-run Flags
+	dryRunMode := *testMode || *dryRun
 
 	// Setze Cache-Datei basierend auf Working Directory
 	workDir, err := os.Getwd()
@@ -298,9 +302,9 @@ func main() {
 		}
 	}
 
-	// Lade Config (nur wenn nicht im Test-Modus)
+	// Lade Config (nur wenn nicht im Dry-Run-Modus)
 	var config *Config
-	if !*testMode {
+	if !dryRunMode {
 		var err error
 		config, err = loadConfig(*configPath)
 	if err != nil {
@@ -314,14 +318,14 @@ func main() {
 		config = &Config{}
 	}
 
-	// Poste zu GoToSocial/Mastodon oder zeige im Test-Modus an
-	if err := postToMastodon(config, applePage, *testMode); err != nil {
+	// Poste zu GoToSocial/Mastodon oder zeige im Dry-Run-Modus an
+	if err := postToMastodon(config, applePage, dryRunMode); err != nil {
 		fmt.Fprintf(os.Stderr, "Fehler beim Posten: %v\n", err)
 		os.Exit(1)
 	}
 
-	if *testMode {
-		fmt.Fprintf(os.Stderr, "Test-Modus: Posting wurde auf Konsole ausgegeben (nicht gesendet)\n")
+	if dryRunMode {
+		fmt.Fprintf(os.Stderr, "Dry-Run-Modus: Posting wurde auf Konsole ausgegeben (nicht gesendet)\n")
 			} else {
 		fmt.Fprintf(os.Stderr, "Erfolgreich gepostet!\n")
 	}
