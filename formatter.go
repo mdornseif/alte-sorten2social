@@ -574,20 +574,50 @@ func postToMastodon(config *Config, applePage *ApplePage, testMode bool) error {
 		} else {
 			fmt.Println(string(jsonData))
 		}
+		fmt.Println()
+		fmt.Println("=== obstdoc-Nachschlag ===")
+		if sorte, found := lookupObstdoc(config, applePage.Title); found {
+			fmt.Printf("Sorte %q in obstdoc gefunden als %q: %s\n", applePage.Title, sorte.Name, sorte.URL)
+			fmt.Println("Unlisted Antwort, die gepostet würde:")
+			fmt.Println(formatObstdocReply(sorte))
+		} else {
+			fmt.Printf("Sorte %q nicht in obstdoc gefunden, es würde keine Antwort gepostet\n", applePage.Title)
+		}
 		fmt.Println("=== ENDE TEST-MODUS ===")
 		return nil
 	}
 
 	// POST Status
+	statusID, err := postStatus(config, status)
+	if err != nil {
+		return err
+	}
+	if statusID != "" {
+		fmt.Fprintf(os.Stderr, "Status gepostet: %s/statuses/%s\n", config.Instance, statusID)
+	}
+
+	// Verweis auf obstdoc als unlisted Antwort anhängen. Schlägt das fehl,
+	// bleibt das eigentliche Posting trotzdem stehen.
+	if statusID != "" {
+		if err := postObstdocReply(config, applePage, statusID); err != nil {
+			fmt.Fprintf(os.Stderr, "Warnung: obstdoc-Antwort konnte nicht gepostet werden: %v\n", err)
+		}
+	}
+
+	return nil
+}
+
+// postStatus sendet einen Status an die Instanz und liefert dessen ID zurück.
+func postStatus(config *Config, status MastodonStatus) (string, error) {
 	statusURL := strings.TrimSuffix(config.Instance, "/") + "/api/v1/statuses"
 	jsonData, err := json.Marshal(status)
 	if err != nil {
-		return fmt.Errorf("Fehler beim Marshalling des Status: %w", err)
+		return "", fmt.Errorf("Fehler beim Marshalling des Status: %w", err)
 	}
 
 	req, err := http.NewRequest("POST", statusURL, bytes.NewBuffer(jsonData))
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	req.Header.Set("Authorization", "Bearer "+config.AccessToken)
@@ -596,24 +626,45 @@ func postToMastodon(config *Config, applePage *ApplePage, testMode bool) error {
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("HTTP-Status nicht OK beim Posten: %d, Body: %s", resp.StatusCode, string(body))
+		return "", fmt.Errorf("HTTP-Status nicht OK beim Posten: %d, Body: %s", resp.StatusCode, string(body))
 	}
 
 	var postedStatus map[string]interface{}
 	if err := json.NewDecoder(resp.Body).Decode(&postedStatus); err != nil {
+		return "", err
+	}
+
+	id, _ := postedStatus["id"].(string)
+	return id, nil
+}
+
+// postObstdocReply schlägt die gepostete Sorte in obstdoc nach und hängt bei
+// einem Treffer eine unlisted Antwort mit dem Link an das Posting.
+func postObstdocReply(config *Config, applePage *ApplePage, inReplyTo string) error {
+	sorte, found := lookupObstdoc(config, applePage.Title)
+	if !found {
+		fmt.Fprintf(os.Stderr, "Sorte %q nicht in obstdoc gefunden, keine Antwort\n", applePage.Title)
+		return nil
+	}
+
+	fmt.Fprintf(os.Stderr, "Sorte %q in obstdoc gefunden als %q: %s\n", applePage.Title, sorte.Name, sorte.URL)
+	replyID, err := postStatus(config, MastodonStatus{
+		Status:      formatObstdocReply(sorte),
+		Visibility:  "unlisted",
+		InReplyToID: inReplyTo,
+	})
+	if err != nil {
 		return err
 	}
-
-	if id, ok := postedStatus["id"].(string); ok {
-		fmt.Fprintf(os.Stderr, "Status gepostet: %s/statuses/%s\n", config.Instance, id)
+	if replyID != "" {
+		fmt.Fprintf(os.Stderr, "obstdoc-Antwort gepostet: %s/statuses/%s\n", config.Instance, replyID)
 	}
-
 	return nil
 }
 

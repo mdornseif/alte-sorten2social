@@ -40,6 +40,7 @@ type MastodonStatus struct {
 	SpoilerText string   `json:"spoiler_text,omitempty"`
 	Visibility  string   `json:"visibility,omitempty"`
 	Sensitive   bool     `json:"sensitive,omitempty"`
+	InReplyToID string   `json:"in_reply_to_id,omitempty"`
 }
 
 type ApplePage struct {
@@ -63,6 +64,9 @@ type Config struct {
 	ClientID     string `json:"client_id"`
 	ClientSecret string `json:"client_secret"`
 	AccessToken  string `json:"access_token"`
+	// ObstdocBase ist die Basis-URL des obstdoc-Sortenverzeichnisses; leer
+	// bedeutet defaultObstdocBase.
+	ObstdocBase string `json:"obstdoc_base,omitempty"`
 }
 
 type OAuthApp struct {
