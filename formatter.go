@@ -578,7 +578,7 @@ func postToMastodon(config *Config, applePage *ApplePage, testMode bool) error {
 		fmt.Println("=== obstdoc-Nachschlag ===")
 		if sorte, found := lookupObstdoc(config, applePage.Title); found {
 			fmt.Printf("Sorte %q in obstdoc gefunden als %q: %s\n", applePage.Title, sorte.Name, sorte.URL)
-			fmt.Println("Unlisted Antwort, die gepostet würde:")
+			fmt.Println("Öffentliche Antwort, die gepostet würde:")
 			fmt.Println(formatObstdocReply(sorte))
 		} else {
 			fmt.Printf("Sorte %q nicht in obstdoc gefunden, es würde keine Antwort gepostet\n", applePage.Title)
@@ -596,7 +596,7 @@ func postToMastodon(config *Config, applePage *ApplePage, testMode bool) error {
 		fmt.Fprintf(os.Stderr, "Status gepostet: %s/statuses/%s\n", config.Instance, statusID)
 	}
 
-	// Verweis auf obstdoc als unlisted Antwort anhängen. Schlägt das fehl,
+	// Verweis auf obstdoc als öffentliche Antwort anhängen. Schlägt das fehl,
 	// bleibt das eigentliche Posting trotzdem stehen.
 	if statusID != "" {
 		if err := postObstdocReply(config, applePage, statusID); err != nil {
@@ -645,7 +645,7 @@ func postStatus(config *Config, status MastodonStatus) (string, error) {
 }
 
 // postObstdocReply schlägt die gepostete Sorte in obstdoc nach und hängt bei
-// einem Treffer eine unlisted Antwort mit dem Link an das Posting.
+// einem Treffer eine öffentliche Antwort mit dem Link an das Posting.
 func postObstdocReply(config *Config, applePage *ApplePage, inReplyTo string) error {
 	sorte, found := lookupObstdoc(config, applePage.Title)
 	if !found {
@@ -656,7 +656,7 @@ func postObstdocReply(config *Config, applePage *ApplePage, inReplyTo string) er
 	fmt.Fprintf(os.Stderr, "Sorte %q in obstdoc gefunden als %q: %s\n", applePage.Title, sorte.Name, sorte.URL)
 	replyID, err := postStatus(config, MastodonStatus{
 		Status:      formatObstdocReply(sorte),
-		Visibility:  "unlisted",
+		Visibility:  "public", // öffentlich, damit die Hashtags gefunden werden
 		InReplyToID: inReplyTo,
 	})
 	if err != nil {

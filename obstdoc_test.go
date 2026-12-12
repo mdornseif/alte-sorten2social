@@ -147,7 +147,7 @@ func TestObstdocBaseDefault(t *testing.T) {
 }
 
 // TestPostObstdocReplyTreffer prüft die Antwort, die tatsächlich an die Instanz
-// geht: unlisted, als Reply auf das Sorten-Posting, mit dem obstdoc-Link.
+// geht: öffentlich, als Reply auf das Sorten-Posting, mit dem obstdoc-Link.
 func TestPostObstdocReplyTreffer(t *testing.T) {
 	obstdoc := newObstdocStub(map[string]string{"Alkmene": "p66dev2khg"}, map[string]string{"p66dev2khg": "Alkmene"})
 	defer obstdoc.Close()
@@ -172,8 +172,8 @@ func TestPostObstdocReplyTreffer(t *testing.T) {
 	if gesendet.InReplyToID != "status-42" {
 		t.Errorf("in_reply_to_id = %q, erwartet %q", gesendet.InReplyToID, "status-42")
 	}
-	if gesendet.Visibility != "unlisted" {
-		t.Errorf("visibility = %q, erwartet unlisted", gesendet.Visibility)
+	if gesendet.Visibility != "public" {
+		t.Errorf("visibility = %q, erwartet public", gesendet.Visibility)
 	}
 	if !strings.Contains(gesendet.Status, obstdoc.URL+"/sorte/p66dev2khg/") {
 		t.Errorf("Antworttext ohne obstdoc-Link: %q", gesendet.Status)
@@ -205,5 +205,122 @@ func TestFormatObstdocReply(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("Antworttext %q enthält %q nicht", got, want)
 		}
+	}
+}
+
+// Auszug aus https://treedoc.foxel.org/sorten/gy06fssrcm/data.json
+// (abgerufen 2026-12-12).
+const obstdocDatenKaiserWilhelm = `{"id":"gy06fssrcm","name":"Peter Broich gen. Kaiser Wilhelm",
+ "url":"https://treedoc.foxel.org/sorten/gy06fssrcm/","fruchtart":"Apfel","species":"Malus domestica",
+ "verwendung":[{"name":"Tafelobst","wikidata":"Q130752177"},{"name":"Wirtschaftsobst"}],
+ "tags":["langlebig","starkwüchsig","streuobstsorte-des-jahres"]}`
+
+func TestHashtag(t *testing.T) {
+	for in, want := range map[string]string{
+		"Apfel":                     "#Apfel",
+		"Dörrobst":                  "#Dörrobst",
+		"streuobstsorte-des-jahres": "#StreuobstsorteDesJahres",
+		"Apfel und Birne":           "#ApfelUndBirne",
+		" · ":                       "",
+	} {
+		if got := hashtag(in); got != want {
+			t.Errorf("hashtag(%q) = %q, erwartet %q", in, got, want)
+		}
+	}
+}
+
+// newObstdocStubMitDaten bildet Resolver, Sortenseite, Suche und Archiv in
+// einem Server nach; daten ist der Inhalt von data.json, leer heißt 404. Die
+// Suche verweist auf das Archiv unter /archiv/, die konfigurierte
+// Archivbasis zeigt absichtlich ins Leere: gelesen werden muss, was die Suche
+// nennt.
+func newObstdocStubMitDaten(t *testing.T, daten string) (*httptest.Server, *Config) {
+	mux := http.NewServeMux()
+	var srv *httptest.Server
+	mux.HandleFunc("/api/sorten/suche", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"q":"x","treffer":[{"id":"andere","archiv_url":"` + srv.URL + `/falsch/"},` +
+			`{"id":"gy06fssrcm","url":"/sorte/gy06fssrcm/","archiv_url":"` + srv.URL + `/archiv/sorten/gy06fssrcm/"}]}`))
+	})
+	mux.HandleFunc("/sorte", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/sorte/gy06fssrcm/", http.StatusFound)
+	})
+	mux.HandleFunc("/sorte/{id}/", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("<h1>Name von der Seite</h1>"))
+	})
+	mux.HandleFunc("/archiv/sorten/{id}/data.json", func(w http.ResponseWriter, r *http.Request) {
+		if daten == "" || r.PathValue("id") != "gy06fssrcm" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(daten))
+	})
+	srv = httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv, &Config{ObstdocBase: srv.URL, ObstdocArchivBase: srv.URL + "/gibtsnicht"}
+}
+
+func TestLookupObstdocLiestDatenJSON(t *testing.T) {
+	srv, config := newObstdocStubMitDaten(t, obstdocDatenKaiserWilhelm)
+
+	got, found := lookupObstdoc(config, "Kaiser Wilhelm")
+	if !found {
+		t.Fatal("Sorte sollte gefunden werden")
+	}
+	want := "Die Sorte „Peter Broich gen. Kaiser Wilhelm“ findet sich auch in obstdoc unter " +
+		srv.URL + "/sorte/gy06fssrcm/\n\n#Apfel #Tafelobst #Wirtschaftsobst #Langlebig #Starkwüchsig #StreuobstsorteDesJahres"
+	if reply := formatObstdocReply(got); reply != want {
+		t.Errorf("Antwort = %q, erwartet %q", reply, want)
+	}
+}
+
+// Fehlt data.json, wird trotzdem geantwortet: mit dem Namen von der Seite,
+// ohne Hashtags.
+func TestLookupObstdocOhneDatenJSON(t *testing.T) {
+	_, config := newObstdocStubMitDaten(t, "")
+
+	got, found := lookupObstdoc(config, "Kaiser Wilhelm")
+	if !found {
+		t.Fatal("Sorte sollte trotz fehlendem data.json gefunden werden")
+	}
+	if got.Name != "Name von der Seite" {
+		t.Errorf("Name = %q, erwartet den von der Seite", got.Name)
+	}
+	if reply := formatObstdocReply(got); strings.Contains(reply, "#") {
+		t.Errorf("ohne data.json keine Hashtags erwartet: %q", reply)
+	}
+}
+
+func TestFormatObstdocReplyOhneDoppelte(t *testing.T) {
+	got := formatObstdocReply(ObstdocSorte{Name: "X", URL: "u", Fruchtart: "Birne",
+		Verwendung: []string{"Mostobst"}, Tags: []string{"mostobst", "selten"}})
+	if !strings.HasSuffix(got, "\n\n#Birne #Mostobst #Selten") {
+		t.Errorf("Hashtags falsch: %q", got)
+	}
+}
+
+// Ältere obstdoc-Versionen nennen keine archiv_url: dann gilt die
+// konfigurierte Archivbasis.
+func TestLookupObstdocArchivbasisAlsRueckfall(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/sorte", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/sorte/gy06fssrcm/", http.StatusFound)
+	})
+	mux.HandleFunc("/sorte/{id}/", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("<h1>Name von der Seite</h1>"))
+	})
+	mux.HandleFunc("/api/sorten/suche", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"q":"x","treffer":[{"id":"gy06fssrcm","url":"/sorte/gy06fssrcm/"}]}`))
+	})
+	mux.HandleFunc("/sorten/gy06fssrcm/data.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(obstdocDatenKaiserWilhelm))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	got, found := lookupObstdoc(&Config{ObstdocBase: srv.URL, ObstdocArchivBase: srv.URL}, "Kaiser Wilhelm")
+	if !found || got.Fruchtart != "Apfel" {
+		t.Errorf("Daten über die Archivbasis erwartet, bekommen %+v", got)
 	}
 }

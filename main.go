@@ -67,6 +67,9 @@ type Config struct {
 	// ObstdocBase ist die Basis-URL des obstdoc-Sortenverzeichnisses; leer
 	// bedeutet defaultObstdocBase.
 	ObstdocBase string `json:"obstdoc_base,omitempty"`
+	// ObstdocArchivBase ist die Basis-URL des statischen obstdoc-Archivs mit
+	// den data.json-Exporten; leer bedeutet defaultObstdocArchivBase.
+	ObstdocArchivBase string `json:"obstdoc_archiv_base,omitempty"`
 }
 
 type OAuthApp struct {
